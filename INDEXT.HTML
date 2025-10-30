@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Verma Family Heritage Tree</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.3/css/all.min.css">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Georgia', serif;
+            background: linear-gradient(to bottom, #1a292f 0%, #0f171b 100%);
+            overflow: hidden;
+            color: white;
+        }
+        
+        #container {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+        }
+        
+        #info-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 20px;
+            border-radius: 10px;
+            max-width: 350px;
+            backdrop-filter: blur(10px);
+            z-index: 100;
+            transition: opacity 0.3s ease;
+        }
+        
+        #info-panel h2 {
+            color: #ffd700;
+            margin-bottom: 10px;
+            font-size: 24px;
+            border-bottom: 2px solid #ffd700;
+            padding-bottom: 5px;
+        }
+        
+        #info-panel p {
+            line-height: 1.6;
+            color: #cccccc;
+        }
+        
+        .loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            z-index: 200;
+        }
+        
+        .spinner {
+            border: 4px solid rgba(255, 255, 255, 0.3);
+            border-top: 4px solid #ffd700;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 20px;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .hidden {
+            display: none;
+        }
+        
+        #photo-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.3s ease;
+        }
+        
+        #photo-modal.active {
+            opacity: 1;
+            visibility: visible;
+        }
+        
+        .photo-container {
+            background: rgba(255, 255, 255, 0.1);
+            padding: 30px;
+            border-radius: 15px;
+            backdrop-filter: blur(10px);
+            max-width: 600px;
+            text-align: center;
+        }
+        
+        .photo-frame {
+            border: 15px solid #8B4513;
+            border-radius: 10px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            margin-bottom: 20px;
+            overflow: hidden;
+        }
+        
+        .photo-frame img {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+        
+        .close-btn {
+            background: #ffd700;
+            color: #333;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 25px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.3s ease;
+        }
+        
+        .close-btn:hover {
+            background: #ffed4a;
+            transform: scale(1.05);
+        }
+        
+        .controls-info {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 10px;
+            backdrop-filter: blur(10px);
+            z-index: 100;
+        }
+        
+        .controls-info p {
+            margin: 5px 0;
+            color: #cccccc;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div class="loading" id="loading">
+            <div class="spinner"></div>
+            <p>Growing the Family Tree...</p>
+        </div>
+        
+        <div id="info-panel">
+            <h2 id="person-name">Family Heritage</h2>
+            <p id="person-details">Click on any family member to explore their story and legacy.</p>
+        </div>
+        
+        <div class="controls-info">
+            <p><i class="fas fa-mouse"></i> Click & drag to rotate • Scroll to zoom</p>
+            <p><i class="fas fa-hand-pointer"></i> Click on family members for details</p>
+        </div>
+        
+        <div id="photo-modal">
+            <div class="photo-container">
+                <div class="photo-frame">
+                    <img id="modal-photo" src="" alt="Family Memory">
+                </div>
+                <button class="close-btn" onclick="closePhotoModal()">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Scene setup
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setClearColor(0x0a1418, 1);
+        document.getElementById('container').appendChild(renderer.domElement);
+
+        // Controls
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.minDistance = 10;
+        controls.maxDistance = 50;
+
+        // Lighting
+        const ambientLight = new THREE.AmbientLight(0x404040, 0.6);
+        scene.add(ambientLight);
+
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        directionalLight.position.set(10, 20, 10);
+        scene.add(directionalLight);
+
+        const spotLight = new THREE.SpotLight(0xffffff, 0.5);
+        spotLight.position.set(0, 30, 0);
+        spotLight.angle = Math.PI / 6;
+        spotLight.penumbra = 0.2;
+        scene.add(spotLight);
+
+        // Load textures
+        const textureLoader = new THREE.TextureLoader();
+        const barkTexture = textureLoader.load('https://picsum.photos/seed/bark/512/512.jpg');
+        const branchTexture = textureLoader.load('https://picsum.photos/seed/wood/512/512.jpg');
+        const rootTexture = textureLoader.load('https://picsum.photos/seed/root/512/512.jpg');
+        const leafTexture = textureLoader.load('https://picsum.photos/seed/leaf/512/512.jpg');
+
+        // Family data
+        const familyData = {
+            "Shri Kangalu Ram Verma": {
+                type: "root",
+                position: [0, 0, 0],
+                size: 2,
+                color: 0x8B4513,
+                description: "The patriarch of the Verma family, known for his wisdom, leadership, and strong foundation that supports generations."
+            },
+            "Kapur Ram Verma": {
+                type: "branch",
+                position: [-3, -2, 0],
+                size: 1.2,
+                color: 0xA0522D,
+                description: "Eldest son, successful entrepreneur and community leader who built thriving businesses across generations."
+            },
+            "Gautam Ram Verma": {
+                type: "branch",
+                position: [-1, -3, 2],
+                size: 1.2,
+                color: 0xA0522D,
+                description: "Second son, renowned artist whose creative spirit inspires the family's appreciation for culture and beauty."
+            },
+            "Ruplal Verma": {
+                type: "branch",
+                position: [1, -3, -2],
+                size: 1.2,
+                color: 0xA0522D,
+                description: "Third son, dedicated educator who nurtured knowledge and values throughout the family lineage."
+            },
+            "Ashok Verma": {
+                type: "branch",
+                position: [3, -2, 0],
+                size: 1.2,
+                color: 0xA0522D,
+                description: "Fourth son, innovative engineer whose technical expertise paved the way for future advancements."
+            },
+            "Jagnu Ram Verma": {
+                type: "branch",
+                position: [0, -4, 0],
+                size: 1.2,
+                color: 0xA0522D,
+                description: "Youngest son, spiritual guide whose wisdom and peace brought balance to the entire family."
+            },
+            "Trisha Verma": {
+                type: "leaf",
+                position: [-4, -4, 0],
+                size: 0.8,
+                color: 0x228B22,
+                photo: "https://picsum.photos/seed/trisha/400/400.jpg",
+                description: "Daughter of Kapur, compassionate physician dedicated to healing and caring for others."
+            },
+            "Devansh Verma": {
+                type: "leaf",
+                position: [-2, -4, 0],
+                size: 0.8,
+                color: 0x228B22,
+                photo: "https://picsum.photos/seed/devansh/400/400.jpg",
+                description: "Son of Kapur, brilliant musician whose melodies echo the family's rich cultural heritage."
+            },
+            "Komal Ram Verma": {
+                type: "leaf",
+                position: [-1, -5, 2],
+                size: 0.8,
+                color: 0x228B22,
+                photo: "https://picsum.photos/seed/komal/400/400.jpg",
+                description: "Daughter of Gautam, pioneering scientist whose research advances our understanding of nature."
+            },
+            "Pukhraj Verma": {
+                type: "leaf",
+                position: [1, -5, -2],
+                size: 0.8,
+                color: 0x228B22,
+                photo: "https://picsum.photos/seed/pukhraj/400/400.jpg",
+                description: "Son of Ruplal, passionate environmentalist protecting our planet for future generations."
+            },
+            "Devenendra Verma": {
+                type: "leaf",
+                position: [4, -4, 0],
+                size: 0.8,
+                color: 0x228B22,
+                photo: "https://picsum.photos/seed/devenendra/400/400.jpg",
+                description: "Son of Ashok, visionary technologist developing solutions for global challenges."
+            },
+            "Shanti Verma": {
+                type: "leaf",
+                position: [2, -4, 0],
+                size: 0.8,
+                color: 0x228B22,
+                photo: "https://picsum.photos/seed/shanti/400/400.jpg",
+                description: "Daughter of Ashok, influential journalist telling stories that inspire positive change."
+            }
+        };
+
+        // Create tree components
+        const treeComponents = {};
+
+        // Create trunk
+        const trunkGeometry = new THREE.CylinderGeometry(1, 1.2, 8, 32);
+        const trunkMaterial = new THREE.MeshLambertMaterial({ map: barkTexture });
+        const trunk = new THREE.Mesh(trunkGeometry, trunkMaterial);
+        trunk.position.y = 4;
+        scene.add(trunk);
+        treeComponents["Shri Kangalu Ram Verma"] = trunk;
+
+        // Create branches
+        const branchPositions = [
+            { x: -3, y: 6, z: 0, rotation: Math.PI / 4 },
+            { x: -1, y: 6, z: 2, rotation: -Math.PI / 6 },
+            { x: 1, y: 6, z: -2, rotation: Math.PI / 6 },
+            { x: 3, y: 6, z: 0, rotation: -Math.PI / 4 },
+            { x: 0, y: 7, z: 0, rotation: 0 }
+        ];
+
+        const sonNames = ["Kapur Ram Verma", "Gautam Ram Verma", "Ruplal Verma", "Ashok Verma", "Jagnu Ram Verma"];
+
+        branchPositions.forEach((pos, index) => {
+            const branchGeometry = new THREE.CylinderGeometry(0.3, 0.25, 3, 16);
+            const branchMaterial = new THREE.MeshLambertMaterial({ map: branchTexture });
+            const branch = new THREE.Mesh(branchGeometry, branchMaterial);
+            branch.position.set(pos.x, pos.y, pos.z);
+            branch.rotation.z = pos.rotation;
+            scene.add(branch);
+            treeComponents[sonNames[index]] = branch;
+        });
+
+        // Create roots
+        const rootPositions = [
+            { x: -1, y: 0, z: 0, rotation: Math.PI / 3 },
+            { x: 1, y: 0, z: 0, rotation: -Math.PI / 3 },
+            { x: 0, y: 0, z: -1, rotation: 0 }
+        ];
+
+        rootPositions.forEach(pos => {
+            const rootGeometry = new THREE.CylinderGeometry(0.4, 0.35, 2, 16);
+            const rootMaterial = new THREE.MeshLambertMaterial({ map: rootTexture });
+            const root = new THREE.Mesh(rootGeometry, rootMaterial);
+           root.position.set(pos.x, pos.y, pos.z);
+            root.rotation.z = pos.rotation;
+            scene.add(root);
+        });
+
+        // Create text function
+        function createTextSprite(text, size = 1) {
+            const canvas = document.createElement('canvas');
+            const context = canvas.getContext('2d');
+            canvas.width = 256;
+            canvas.height = 64;
+            
+            context.fillStyle = 'rgba(0, 0, 0, 0.8)';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            
+            context.font = `bold ${size * 18}px Georgia`;
+            context.fillStyle = '#ffd700';
+            context.textAlign = 'center';
+            context.fillText(text, canvas.width / 2, canvas.height / 2 + 5);
+            
+            const texture = new THREE.CanvasTexture(canvas);
+            const spriteMaterial = new THREE.SpriteMaterial({ map: texture });
+            const sprite = new THREE.Sprite(spriteMaterial);
+            sprite.scale.set(size * 4, size, 1);
+            
+            return sprite;
+        }
+
+        // Add text to trunk
+        const grandfatherText = createTextSprite("Shri Kangalu Ram Verma", 1.5);
+        grandfatherText.position.set(-2, 4.5, 1.2);
+        trunk.add(grandfatherText);
+
+        // Add text to branches
+        sonNames.forEach((name, index) => {
+            const text = createTextSprite(name, 1);
+            const branch = treeComponents[name];
+            text.position.set(0, 1.5, 0.5);
+            branch.add(text);
+        });
+
+        // Create leaves
+        const grandchildNames = Object.keys(familyData).filter(name => 
+            familyData[name].type === "leaf"
+        );
+
+        grandchildNames.forEach(name => {
+            const data = familyData[name];
+            const leafGeometry = new THREE.PlaneGeometry(data.size, data.size);
+            const leafMaterial = new THREE.MeshLambertMaterial({ 
+                map: leafTexture,
+                side: THREE.DoubleSide
+            });
+            const leaf = new THREE.Mesh(leafGeometry, leafMaterial);
+            leaf.position.set(...data.position);
+            leaf.userData = { name, photo: data.photo, description: data.description };
+            scene.add(leaf);
+            treeComponents[name] = leaf;
+        });
+
+        // Raycaster for interaction
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+
+        // Info panel elements
+        const personName = document.getElementById('person-name');
+        const personDetails = document.getElementById('person-details');
+        const loading = document.getElementById('loading');
+        const photoModal = document.getElementById('photo-modal');
+        const modalPhoto = document.getElementById('modal-photo');
+
+        // Event listeners
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        window.addEventListener('mousemove', (event) => {
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+        });
+
+        window.addEventListener('click', onMouseClick);
+
+        function onMouseClick(event) {
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(Object.values(treeComponents));
+            
+            if (intersects.length > 0) {
+                const selectedObject = intersects[0].object;
+                
+                if (selectedObject.userData.name) {
+                    const data = familyData[selectedObject.userData.name];
+                    
+                    if (data.type === "leaf") {
+                        showPhotoModal(selectedObject.userData.photo, selectedObject.userData.name, selectedObject.userData.description);
+                    } else {
+                        showPersonInfo(selectedObject.userData.name, data.description);
+                    }
+                }
+            }
+        }
+
+        function showPersonInfo(name, description) {
+            personName.textContent = name;
+            personDetails.textContent = description;
+            infoPanel.classList.remove('hidden');
+        }
+
+        function showPhotoModal(photoUrl, name, description) {
+            modalPhoto.src = photoUrl;
+            personName.textContent = name;
+            personDetails.textContent = description;
+            photoModal.classList.add('active');
+        }
+
+        function closePhotoModal() {
+            photoModal.classList.remove('active');
+        }
+
+        // Animation variables
+        let animationProgress = 0;
+        const totalDuration = 5000; // 5 seconds
+
+        // Animation functions
+        function growTree() {
+            if (animationProgress < 1) {
+                animationProgress += 0.001;
+                
+                // Grow trunk
+                trunk.scale.y = animationProgress;
+                
+                // Grow branches
+                sonNames.forEach(name => {
+                    const branch = treeComponents[name];
+                    branch.scale.y = animationProgress;
+                });
+                
+                // Grow roots
+                scene.children.filter(obj => obj.geometry && obj.geometry.type === "CylinderGeometry")
+                              .slice(-3)
+                              .forEach(root => {
+                                  root.scale.y = animationProgress;
+                              });
+                
+                // Show leaves gradually
+                grandchildNames.forEach((name, index) => {
+                    const leaf = treeComponents[name];
+                    if (animationProgress > 0.7 + index * 0.04) {
+                        leaf.visible = true;
+                    }
+                });
+            }
+        }
+
+        function animateSway() {
+            // Sway branches
+            sonNames.forEach(name => {
+                const branch = treeComponents[name];
+                branch.rotation.z = Math.sin(Date.now() * 0.001 + branch.position.x) * 0.1;
+            });
+            
+            // Sway leaves
+            grandchildNames.forEach(name => {
+                const leaf = treeComponents[name];
+                leaf.rotation.z = Math.sin(Date.now() * 0.002 + leaf.position.x) * 0.2;
+                leaf.position.y += Math.sin(Date.now() * 0.003 + leaf.position.x) * 0.01;
+            });
+        }
+
+        // Main animation loop
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            controls.update();
+            
+            // Hide loading screen after first frame
+            if (!loading.classList.contains('hidden')) {
+                loading.classList.add('hidden');
+            }
+            
+            // Perform tree growth animation
+            growTree();
+            
+            // Animate swaying
+            animateSway();
+            
+            renderer.render(scene, camera);
+        }
+
+        // Initialize camera position
+        camera.position.set(0, 8, 15);
+        camera.lookAt(0, 0, 0);
+
+        // Start animation
+        animate();
+    </script>
+</body>
+</html>
